@@ -1,0 +1,16 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-18211}:8000"
+    environment:
+      PYTHONPATH: /app/src
+      BILATERAL_DB_PATH: /tmp/job_bilateral_rerank.sqlite3
+      BILATERAL_POLICY_PATH: /app/configs/bilateral_policy.json
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3

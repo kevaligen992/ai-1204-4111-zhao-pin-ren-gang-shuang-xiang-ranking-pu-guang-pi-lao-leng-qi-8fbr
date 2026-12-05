@@ -1,0 +1,113 @@
+{
+  "policy_version": "2026.12.v1",
+  "taxonomy": {
+    "nodes": {
+      "python": {"parent": "backend_lang", "weight": 1.15},
+      "golang": {"parent": "backend_lang", "weight": 1.15},
+      "java": {"parent": "backend_lang", "weight": 1.10},
+      "cpp": {"parent": "systems_lang", "weight": 1.20},
+      "rust": {"parent": "systems_lang", "weight": 1.25},
+      "backend_lang": {"parent": "software_eng", "weight": 0.90},
+      "systems_lang": {"parent": "software_eng", "weight": 0.95},
+      "sql": {"parent": "data_storage", "weight": 1.00},
+      "postgresql": {"parent": "data_storage", "weight": 1.05},
+      "redis": {"parent": "data_storage", "weight": 1.05},
+      "kafka": {"parent": "distributed_sys", "weight": 1.15},
+      "kubernetes": {"parent": "cloud_infra", "weight": 1.15},
+      "docker": {"parent": "cloud_infra", "weight": 1.00},
+      "recommendation": {"parent": "search_rec_ml", "weight": 1.30},
+      "ranking": {"parent": "search_rec_ml", "weight": 1.30},
+      "retrieval": {"parent": "search_rec_ml", "weight": 1.25},
+      "ltr": {"parent": "search_rec_ml", "weight": 1.25},
+      "feature_engineering": {"parent": "search_rec_ml", "weight": 1.15},
+      "pytorch": {"parent": "ml_framework", "weight": 1.20},
+      "tensorflow": {"parent": "ml_framework", "weight": 1.10},
+      "ab_testing": {"parent": "experimentation", "weight": 1.10},
+      "causal_inference": {"parent": "experimentation", "weight": 1.20},
+      "search_rec_ml": {"parent": "applied_ai", "weight": 1.00},
+      "ml_framework": {"parent": "applied_ai", "weight": 0.95},
+      "experimentation": {"parent": "applied_ai", "weight": 0.95},
+      "distributed_sys": {"parent": "software_eng", "weight": 1.00},
+      "data_storage": {"parent": "software_eng", "weight": 0.90},
+      "cloud_infra": {"parent": "software_eng", "weight": 0.95},
+      "applied_ai": {"parent": null, "weight": 0.85},
+      "software_eng": {"parent": null, "weight": 0.85}
+    },
+    "parent_match_decay": 0.72,
+    "sibling_match_decay": 0.55,
+    "missing_required_penalty": 0.18
+  },
+  "calibration": {
+    "apply_temperature": 1.25,
+    "reply_temperature": 1.18,
+    "apply_bias": -0.08,
+    "reply_bias": -0.14,
+    "bilateral_apply_weight": 0.48,
+    "bilateral_reply_weight": 0.52,
+    "ood_distance_threshold": 3.5,
+    "ood_fallback_probability": 0.15,
+    "known_industries": [
+      "internet_rec",
+      "ecommerce",
+      "fintech",
+      "enterprise_saas",
+      "autonomous_driving",
+      "ai_infra",
+      "cloud_computing"
+    ],
+    "known_role_families": [
+      "rec_algorithm",
+      "search_ranking",
+      "backend_eng",
+      "data_platform",
+      "ml_infra",
+      "applied_scientist"
+    ],
+    "feature_means": [0.55, 0.50, 0.45, 0.40],
+    "feature_stds": [0.22, 0.25, 0.24, 0.25]
+  },
+  "eligibility": {
+    "salary_brackets_k": [
+      [10.0, 20.0],
+      [20.0, 35.0],
+      [35.0, 55.0],
+      [55.0, 90.0],
+      [90.0, 180.0]
+    ],
+    "experience_brackets_yr": [
+      [0.0, 1.0],
+      [1.0, 3.0],
+      [3.0, 5.0],
+      [5.0, 8.0],
+      [8.0, 20.0]
+    ],
+    "hybrid_commute_multiplier": 1.35,
+    "max_default_commute_km": 28.0
+  },
+  "fatigue": {
+    "decay_lambda_per_hour": 0.085,
+    "per_impression_penalty": 0.22,
+    "employer_spillover_penalty": 0.09,
+    "max_unclicked_before_cooldown": 3,
+    "cooldown_hours": 12.0,
+    "min_multiplier": 0.12,
+    "click_recovery_bonus": 0.25
+  },
+  "quota": {
+    "default_batch_budget": 12,
+    "urgency_horizon_hours": 48.0,
+    "max_urgency_boost": 2.5,
+    "min_active_remaining": 1
+  },
+  "rerank": {
+    "rrf_k": 18,
+    "channel_weights": {
+      "bilateral": 0.45,
+      "skill": 0.20,
+      "fatigue_effective": 0.20,
+      "quota_urgency": 0.15
+    },
+    "max_slots_per_employer": 2,
+    "default_top_k": 5
+  }
+}

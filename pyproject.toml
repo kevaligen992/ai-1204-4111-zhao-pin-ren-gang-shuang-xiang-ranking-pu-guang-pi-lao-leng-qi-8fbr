@@ -1,0 +1,13 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "job-bilateral-rerank"
+version = "0.1.0"
+description = "Bilateral candidate-job reranking, impression fatigue suppression, and cold-start exposure quota conservation engine."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+job-bilateral-rerank = "job_bilateral_rerank.cli:main"
