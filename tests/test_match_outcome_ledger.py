@@ -140,7 +140,59 @@ class TestMatchOutcomeLedger(unittest.TestCase):
             report.quota_total_target,
         )
 
-    def test_dry_run_commit_false_leaves_wal_state_unmodified(self) -> None:
+    def test_reconcile_survives_rebatch_over_delivery_without_inversion(self) -> None:
+        """A rebatch that lowers a fully-delivered target keeps the slate reconcile green.
+
+        The over-delivered excess must not inflate the target nor break the
+        charged-delivery invariant used by cross-module reconciliation.
+        """
+        now_ts = self.ref_ts
+        heat_job = self.jobs[1].job_id  # job_cs_feed_01
+        # Deliver the heat job's full initial allocation through the ledger.
+        initial = self.service.quota_service.preview_allocation(
+            self.data["cold_start_weights"], int(self.data["cold_start_batch_budget"])
+        )
+        for _ in range(initial[heat_job]):
+            self.service.quota_service.record_delivered_impressions([heat_job], now_ts=now_ts)
+
+        rebatch = self.service.quota_service.plan_conserved_budget(
+            run_id="ledger_rebatch_lowered",
+            job_employers={j.job_id: j.employer_id for j in self.jobs[:3]},
+            weights={job.job_id: "1" for job in self.jobs[:3]},
+            total_budget=9,
+            deadline_ts=now_ts + 48.0 * 3600.0,
+            now_ts=now_ts + 100.0,
+        )
+        self.assertEqual(rebatch.allocations, {j.job_id: 3 for j in self.jobs[:3]})
+        self.assertEqual(rebatch.over_delivered_total, initial[heat_job] - 3)
+        self.assertTrue(rebatch.reconciliation.consistent)
+
+        status = self.service.quota_service.get_ledger_status()
+        self.assertEqual(
+            status.total_charged_delivered_slots + status.total_remaining_slots,
+            status.total_target_slots,
+        )
+
+        outcome = self.service.recommend_and_commit(
+            RerankWorkflowRequest(
+                candidate=self.candidate,
+                jobs=self.jobs,
+                reference_ts=now_ts + 200.0,
+                top_k=4,
+                commit_state=True,
+                slate_id="sl_rebatch_reconcile",
+            ),
+            application_history=self.history,
+        )
+        self.assertTrue(outcome.committed)
+
+        report = self.service.reconcile_ledger()
+        self.assertTrue(report.consistent)
+        self.assertEqual(report.discrepancies, ())
+        self.assertEqual(
+            self.service.quota_service.reconcile_epochs().over_delivered_total,
+            rebatch.over_delivered_total,
+        )
         before_counts = self.service.db.table_counts()
         outcome = self.service.recommend_and_commit(
             RerankWorkflowRequest(

@@ -301,8 +301,17 @@ class ReconciliationOrchestrator:
             )
         if boosted_audits != cold_used_sum:
             discrepancies.append(f"boosted_audits({boosted_audits})!=coldstart_slots_used({cold_used_sum})")
-        if quota_status.total_delivered_slots + quota_status.total_remaining_slots != quota_status.total_target_slots:
-            discrepancies.append("quota_delivered+remaining!=quota_target")
+        if (
+            quota_status.total_charged_delivered_slots + quota_status.total_remaining_slots
+            != quota_status.total_target_slots
+        ):
+            discrepancies.append("quota_charged_delivered+remaining!=quota_target")
+        if quota_status.total_over_delivered_slots > 0:
+            epoch_report = self.quota_service.reconcile_epochs()
+            if not epoch_report.consistent:
+                discrepancies.append(
+                    "epoch_reconciliation_inconsistent:" + ";".join(epoch_report.discrepancies)
+                )
 
         return ReconciliationAuditReport(
             consistent=not discrepancies,

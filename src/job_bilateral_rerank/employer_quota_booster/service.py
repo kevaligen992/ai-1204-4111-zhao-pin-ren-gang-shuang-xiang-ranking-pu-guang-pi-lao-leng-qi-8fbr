@@ -10,8 +10,12 @@ from job_bilateral_rerank.employer_quota_booster.contracts import (
     ColdStartJobQuota,
     QuotaAllocationPlan,
     QuotaBoostSignal,
+    QuotaEpochRecord,
+    QuotaEpochReconciliationReport,
     QuotaLedgerStatus,
+    QuotaLinkageDecision,
     QuotaPolicy,
+    QuotaRebatchReceipt,
 )
 from job_bilateral_rerank.employer_quota_booster.quota_conservation_ledger import (
     QuotaConservationLedger,
@@ -45,7 +49,11 @@ class EmployerQuotaBoosterService:
         deadline_ts: float,
         now_ts: float,
     ) -> QuotaAllocationPlan:
-        """Allocate batch exposure slots with largest-remainder conservation and persist."""
+        """Allocate a conserved batch epoch, bridge prior delivery, and issue a receipt.
+
+        The returned plan carries the epoch linkage, cross-epoch reconciliation,
+        and the idempotent receipt so planning and reconciliation ship together.
+        """
         budget = self.policy.default_batch_budget if total_budget is None else int(total_budget)
         return self._ledger.allocate_and_seed_batch(
             run_id=run_id,
@@ -55,6 +63,26 @@ class EmployerQuotaBoosterService:
             deadline_ts=deadline_ts,
             now_ts=now_ts,
         )
+
+    def resolve_linkage_decision(self) -> QuotaLinkageDecision:
+        """Return the adjudicated ledger-linkage mechanism and its rationale."""
+        return self._ledger.resolve_linkage_decision()
+
+    def fetch_epochs(self) -> list[QuotaEpochRecord]:
+        """Return the traceable batch-epoch chain for history lookup."""
+        return self._ledger.fetch_epochs()
+
+    def get_rebatch_history(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Return recent rebatch receipts for audit re-query."""
+        return self._ledger.list_rebatch_history(limit=limit)
+
+    def find_receipt(self, request_fingerprint: str) -> QuotaRebatchReceipt | None:
+        """Look up a previously issued rebatch receipt by request fingerprint."""
+        return self._ledger.fetch_receipt(request_fingerprint)
+
+    def reconcile_epochs(self) -> QuotaEpochReconciliationReport:
+        """Verify batch conservation and cross-epoch delivery continuity."""
+        return self._ledger.reconcile_epochs()
 
     def preview_allocation(
         self,

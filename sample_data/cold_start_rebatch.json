@@ -1,0 +1,27 @@
+{
+  "scenario": "cold_start_rebatch_target_lowered_below_delivered",
+  "reference_ts": 1764820800.0,
+  "initial_batch": {
+    "run_id": "rebatch_epoch_initial",
+    "total_budget": 10,
+    "weights": {"job_cs_feed_01": "5", "job_cs_ltr_02": "3", "job_cs_ads_03": "2"},
+    "job_employers": {
+      "job_cs_feed_01": "emp_aurora_feed",
+      "job_cs_ltr_02": "emp_vertex_search",
+      "job_cs_ads_03": "emp_prism_ads"
+    },
+    "deadline_ts": 1764993600.0,
+    "deliver_count": {"job_cs_feed_01": 5}
+  },
+  "rebatch_request": {
+    "run_id": "rebatch_epoch_lowered",
+    "total_budget": 9,
+    "weights": {"job_cs_feed_01": "1", "job_cs_ltr_02": "1", "job_new_search_05": "1"},
+    "job_employers": {
+      "job_cs_feed_01": "emp_aurora_feed",
+      "job_cs_ltr_02": "emp_vertex_search",
+      "job_new_search_05": "emp_nova_search"
+    },
+    "deadline_ts": 1765080000.0
+  }
+}

@@ -11,7 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from job_bilateral_rerank import __version__
 from job_bilateral_rerank.core.bilateral_db import BilateralDomainError
@@ -30,7 +30,10 @@ API_ROUTES: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/rerank", "summary": "Run bilateral rerank, fatigue decay, and quota commit"},
     {"method": "POST", "path": "/api/exposure/record", "summary": "Record candidate impression/skip/click/apply event"},
     {"method": "GET", "path": "/api/quota", "summary": "Inspect cold-start guaranteed quota ledger status"},
-    {"method": "POST", "path": "/api/quota", "summary": "Allocate conserved cold-start batch budget via Hamilton method"},
+    {"method": "POST", "path": "/api/quota", "summary": "Rebatch cold-start budget into a bridged epoch, return receipt"},
+    {"method": "GET", "path": "/api/quota/epochs", "summary": "List the traceable cold-start batch epoch chain"},
+    {"method": "GET", "path": "/api/quota/history", "summary": "List recent rebatch receipts for audit re-query"},
+    {"method": "GET", "path": "/api/quota/reconcile-epochs", "summary": "Reconcile batch conservation and cross-epoch delivery continuity"},
     {"method": "GET", "path": "/api/reconcile", "summary": "Reconcile slate ledger, fatigue impressions, and quota balances"},
 )
 
@@ -62,7 +65,29 @@ def handle_request(
 
     if verb == "GET" and path == "/api/quota":
         status = service.quota_service.get_ledger_status()
-        return (HTTPStatus.OK, status.to_dict())
+        payload = status.to_dict()
+        payload["linkage_decision"] = service.quota_service.resolve_linkage_decision().to_dict()
+        return (HTTPStatus.OK, payload)
+
+    if verb == "GET" and path == "/api/quota/epochs":
+        epochs = service.quota_service.fetch_epochs()
+        return (HTTPStatus.OK, {"epochs": [epoch.to_dict() for epoch in epochs]})
+
+    if verb == "GET" and path == "/api/quota/history":
+        limit = 20
+        query = urlparse(raw_path).query
+        if query:
+            parsed = parse_qs(query)
+            if "limit" in parsed:
+                try:
+                    limit = max(1, int(parsed["limit"][0]))
+                except (TypeError, ValueError):
+                    limit = 20
+        return (HTTPStatus.OK, {"receipts": service.quota_service.get_rebatch_history(limit=limit)})
+
+    if verb == "GET" and path == "/api/quota/reconcile-epochs":
+        report = service.quota_service.reconcile_epochs()
+        return (HTTPStatus.OK, report.to_dict())
 
     if verb == "GET" and path == "/api/reconcile":
         report = service.reconcile_ledger()

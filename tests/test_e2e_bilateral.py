@@ -128,6 +128,199 @@ class TestEndToEndBilateral(unittest.TestCase):
         self.assertEqual(st, 404)
         self.assertEqual(nf["error"], "not_found")
 
+    def test_quota_rebatch_via_handle_request_returns_bridged_epoch_and_receipt(self) -> None:
+        service = MatchOutcomeLedgerService.from_paths(self.db_path)
+        sample = _load_sample("cold_start_rebatch.json")
+        initial = sample["initial_batch"]
+        ref_ts = float(sample["reference_ts"])
+
+        st, plan0 = handle_request(
+            service,
+            "POST",
+            "/api/quota",
+            json.dumps(
+                {
+                    "run_id": initial["run_id"],
+                    "total_budget": initial["total_budget"],
+                    "weights": initial["weights"],
+                    "job_employers": initial["job_employers"],
+                    "now_ts": ref_ts,
+                    "deadline_ts": initial["deadline_ts"],
+                }
+            ).encode("utf-8"),
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(plan0["allocated_sum"], 10)
+        self.assertEqual(plan0["linkage_mode"], "epoch_bridge")
+        self.assertFalse(plan0["idempotent_replay"])
+        self.assertIsNone(plan0["parent_epoch_id"])
+
+        # Simulate the heat job already delivering its full quota.
+        for step in range(initial["deliver_count"]["job_cs_feed_01"]):
+            service.quota_service.record_delivered_impressions(
+                ["job_cs_feed_01"], now_ts=ref_ts + 10.0 + step
+            )
+
+        rebatch = sample["rebatch_request"]
+        st, plan1 = handle_request(
+            service,
+            "POST",
+            "/api/quota",
+            json.dumps(
+                {
+                    "run_id": rebatch["run_id"],
+                    "total_budget": rebatch["total_budget"],
+                    "weights": rebatch["weights"],
+                    "job_employers": rebatch["job_employers"],
+                    "now_ts": ref_ts + 200.0,
+                    "deadline_ts": rebatch["deadline_ts"],
+                }
+            ).encode("utf-8"),
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(plan1["allocations"], {"job_cs_feed_01": 3, "job_cs_ltr_02": 3, "job_new_search_05": 3})
+        self.assertEqual(plan1["over_delivered_total"], 2)
+        self.assertEqual(plan1["parent_epoch_id"], plan0["epoch_id"])
+        self.assertEqual(plan1["receipt"]["epoch_id"], plan1["epoch_id"])
+        self.assertEqual(plan1["receipt"]["linkage_decision"]["mode"], "epoch_bridge")
+        self.assertTrue(plan1["reconciliation"]["consistent"])
+
+        st, epochs = handle_request(service, "GET", "/api/quota/epochs")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(epochs["epochs"]), 2)
+
+        st, hist = handle_request(service, "GET", "/api/quota/history")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(hist["receipts"]), 2)
+
+        # Replaying the identical rebatch is idempotent and creates no third epoch.
+        st, replay = handle_request(
+            service,
+            "POST",
+            "/api/quota",
+            json.dumps(
+                {
+                    "run_id": rebatch["run_id"],
+                    "total_budget": rebatch["total_budget"],
+                    "weights": rebatch["weights"],
+                    "job_employers": rebatch["job_employers"],
+                    "now_ts": ref_ts + 300.0,
+                    "deadline_ts": rebatch["deadline_ts"],
+                }
+            ).encode("utf-8"),
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual(replay["epoch_id"], plan1["epoch_id"])
+        st, epochs = handle_request(service, "GET", "/api/quota/epochs")
+        self.assertEqual(len(epochs["epochs"]), 2)
+
+        st, epoch_rec = handle_request(service, "GET", "/api/quota/reconcile-epochs")
+        self.assertEqual(st, 200)
+        self.assertTrue(epoch_rec["consistent"])
+        self.assertEqual(epoch_rec["over_delivered_total"], 2)
+
+        st, status = handle_request(service, "GET", "/api/quota")
+        self.assertEqual(st, 200)
+        self.assertEqual(status["total_over_delivered_slots"], 2)
+        self.assertEqual(
+            status["total_charged_delivered_slots"] + status["total_remaining_slots"],
+            status["total_target_slots"],
+        )
+        self.assertEqual(status["linkage_decision"]["mode"], "epoch_bridge")
+
+        st, rec = handle_request(service, "GET", "/api/reconcile")
+        self.assertEqual(st, 200)
+        self.assertTrue(rec["consistent"])
+
+    def test_cli_quota_plan_and_epoch_subcommands(self) -> None:
+        sample = _load_sample("cold_start_rebatch.json")
+        initial = sample["initial_batch"]
+        rebatch = sample["rebatch_request"]
+        ref_ts = float(sample["reference_ts"])
+
+        plan_input = Path(self._tmpdir.name) / "quota_plan.json"
+        plan_input.write_text(
+            json.dumps(
+                {
+                    "run_id": initial["run_id"],
+                    "total_budget": initial["total_budget"],
+                    "weights": initial["weights"],
+                    "job_employers": initial["job_employers"],
+                    "now_ts": ref_ts,
+                    "deadline_ts": initial["deadline_ts"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli_main(["--db", self.db_path, "quota-plan", "--input", str(plan_input)])
+        self.assertEqual(code, 0)
+        plan0 = json.loads(buf.getvalue())
+        self.assertEqual(plan0["allocated_sum"], 10)
+
+        # Seed the initial batch's quota delivery through the ledger directly,
+        # then rebatch through the CLI. (record-exposure targets M4 fatigue, not M5 quota.)
+        service = MatchOutcomeLedgerService.from_paths(self.db_path)
+        for step in range(initial["deliver_count"]["job_cs_feed_01"]):
+            service.quota_service.record_delivered_impressions(
+                ["job_cs_feed_01"], now_ts=ref_ts + 10.0 + step
+            )
+
+        rebatch_input = Path(self._tmpdir.name) / "rebatch.json"
+        rebatch_input.write_text(
+            json.dumps(
+                {
+                    "run_id": rebatch["run_id"],
+                    "total_budget": rebatch["total_budget"],
+                    "weights": rebatch["weights"],
+                    "job_employers": rebatch["job_employers"],
+                    "now_ts": ref_ts + 200.0,
+                    "deadline_ts": rebatch["deadline_ts"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli_main(["--db", self.db_path, "quota-plan", "--input", str(rebatch_input)])
+        self.assertEqual(code, 0)
+        plan1 = json.loads(buf.getvalue())
+        self.assertEqual(plan1["over_delivered_total"], 2)
+        self.assertEqual(plan1["linkage_mode"], "epoch_bridge")
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli_main(["--db", self.db_path, "quota-epochs"])
+        self.assertEqual(code, 0)
+        epochs = json.loads(buf.getvalue())
+        self.assertEqual(len(epochs["epochs"]), 2)
+        self.assertIn(plan0["epoch_id"], [e["epoch_id"] for e in epochs["epochs"]])
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli_main(["--db", self.db_path, "quota-history", "--limit", "5"])
+        self.assertEqual(code, 0)
+        history = json.loads(buf.getvalue())
+        self.assertEqual(len(history["receipts"]), 2)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli_main(["--db", self.db_path, "reconcile-epochs"])
+        self.assertEqual(code, 0)
+        epoch_rec = json.loads(buf.getvalue())
+        self.assertTrue(epoch_rec["consistent"])
+        self.assertEqual(epoch_rec["over_delivered_total"], 2)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = cli_main(["--db", self.db_path, "quota-status"])
+        self.assertEqual(code, 0)
+        status = json.loads(buf.getvalue())
+        self.assertEqual(status["total_over_delivered_slots"], 2)
+        self.assertEqual(status["linkage_decision"]["mode"], "epoch_bridge")
+
     def test_live_threading_http_server_healthz_and_quota_endpoints(self) -> None:
         service = MatchOutcomeLedgerService.from_paths(self.db_path)
         server = create_server("127.0.0.1", 0, service)

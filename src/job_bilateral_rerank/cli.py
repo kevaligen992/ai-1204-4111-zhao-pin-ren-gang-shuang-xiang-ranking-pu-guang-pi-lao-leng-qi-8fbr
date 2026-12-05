@@ -222,7 +222,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--event-type", required=True, choices=("impression", "skip", "click", "apply"))
     p_exp.add_argument("--event-ts", type=float, default=None)
 
+    p_quota = sub.add_parser("quota-plan", help="Rebatch cold-start budget into a bridged epoch and print receipt.")
+    p_quota.add_argument("--input", required=True, help="JSON file with weights, job_employers, total_budget, run_id.")
+    p_quota.add_argument("--deadline-ts", type=float, default=None)
+    p_quota.add_argument("--now-ts", type=float, default=None)
+
     sub.add_parser("quota-status", help="Inspect current cold-start employer quota ledger.")
+    sub.add_parser("quota-epochs", help="List the traceable cold-start batch epoch chain.")
+    p_hist = sub.add_parser("quota-history", help="List recent rebatch receipts for audit re-query.")
+    p_hist.add_argument("--limit", type=int, default=20)
+    sub.add_parser("reconcile-epochs", help="Reconcile batch conservation and cross-epoch delivery continuity.")
     sub.add_parser("reconcile", help="Reconcile slate ledger, fatigue impressions, and quota balances.")
     return parser
 
@@ -276,9 +285,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"written": written, "candidate_id": event.candidate_id, "job_id": event.job_id}))
         return 0
 
+    if args.command == "quota-plan":
+        raw = _load_json_file(args.input)
+        weights = raw["weights"]
+        job_employers = raw.get("job_employers") or {jid: f"emp_{jid}" for jid in weights}
+        now_ts = float(args.now_ts if args.now_ts is not None else raw.get("now_ts", time.time()))
+        deadline_ts = float(
+            args.deadline_ts
+            if args.deadline_ts is not None
+            else raw.get("deadline_ts", now_ts + 48.0 * 3600.0)
+        )
+        run_id = str(raw.get("run_id") or f"run_{int(now_ts)}")
+        plan = service.quota_service.plan_conserved_budget(
+            run_id=run_id,
+            job_employers=job_employers,
+            weights=weights,
+            total_budget=int(raw["total_budget"]),
+            deadline_ts=deadline_ts,
+            now_ts=now_ts,
+        )
+        print(json.dumps(plan.to_dict(), ensure_ascii=False, indent=2))
+        return 0
+
     if args.command == "quota-status":
         status = service.quota_service.get_ledger_status()
-        print(json.dumps(status.to_dict(), ensure_ascii=False, indent=2))
+        payload = status.to_dict()
+        payload["linkage_decision"] = service.quota_service.resolve_linkage_decision().to_dict()
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "quota-epochs":
+        epochs = service.quota_service.fetch_epochs()
+        print(json.dumps({"epochs": [epoch.to_dict() for epoch in epochs]}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "quota-history":
+        receipts = service.quota_service.get_rebatch_history(limit=args.limit)
+        print(json.dumps({"receipts": receipts}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "reconcile-epochs":
+        report = service.quota_service.reconcile_epochs()
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "reconcile":

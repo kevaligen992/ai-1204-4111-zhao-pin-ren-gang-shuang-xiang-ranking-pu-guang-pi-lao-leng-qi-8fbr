@@ -60,8 +60,11 @@ docker compose up --build
 | `GET` | `/routes` | 列出所有可用 JSON 路由 |
 | `POST` | `/api/rerank` | 执行双向精排重排并可选提交疲劳与配额状态 |
 | `POST` | `/api/exposure/record` | 写入单条或批量曝光/跳过/点击/投递交互事件 |
-| `GET` | `/api/quota` | 查询冷启岗位保量曝光账本余额与达成率 |
-| `POST` | `/api/quota` | 按最大余数法分配并落盘守恒整数曝光预算 |
+| `GET` | `/api/quota` | 查询冷启岗位保量曝光账本余额、over-delivery 与衔接裁定 |
+| `POST` | `/api/quota` | 按最大余数法重分配至桥接纪元，返回配比守恒分配、跨纪元对账与幂等回执 |
+| `GET` | `/api/quota/epochs` | 列出可回查的冷启批次纪元链 |
+| `GET` | `/api/quota/history` | 列出最近的重分配回执（审计回查） |
+| `GET` | `/api/quota/reconcile-epochs` | 核对批次守恒与跨纪元交付连续性 |
 | `GET` | `/api/reconcile` | 核对推荐单审计记录、曝光表与冷启配额账本一致性 |
 
 ## 文档索引

@@ -65,6 +65,59 @@ SCHEMA_STATEMENTS = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS quota_epochs (
+        epoch_id TEXT PRIMARY KEY,
+        parent_epoch_id TEXT,
+        run_id TEXT NOT NULL,
+        total_budget INTEGER NOT NULL,
+        created_ts REAL NOT NULL,
+        allocations_json TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS quota_epoch_snapshots (
+        epoch_id TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        employer_id TEXT NOT NULL,
+        target_slots INTEGER NOT NULL,
+        delivered_slots INTEGER NOT NULL,
+        priority_weight TEXT NOT NULL,
+        deadline_ts REAL NOT NULL,
+        active INTEGER NOT NULL,
+        PRIMARY KEY (epoch_id, job_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS quota_epoch_bridges (
+        bridge_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        epoch_id TEXT NOT NULL,
+        parent_epoch_id TEXT,
+        job_id TEXT NOT NULL,
+        prior_target_slots INTEGER NOT NULL,
+        prior_delivered_slots INTEGER NOT NULL,
+        prior_over_delivered_slots INTEGER NOT NULL,
+        new_target_slots INTEGER NOT NULL,
+        booked_delivered_slots INTEGER NOT NULL,
+        over_delivered_delta INTEGER NOT NULL,
+        over_delivered_after INTEGER NOT NULL,
+        created_ts REAL NOT NULL,
+        UNIQUE (epoch_id, job_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS quota_rebatch_receipts (
+        request_fingerprint TEXT PRIMARY KEY,
+        receipt_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        epoch_id TEXT,
+        linkage_mode TEXT NOT NULL,
+        applied INTEGER NOT NULL,
+        request_json TEXT NOT NULL,
+        receipt_json TEXT NOT NULL,
+        created_ts REAL NOT NULL
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS slate_issuances (
         slate_id TEXT PRIMARY KEY,
         candidate_id TEXT NOT NULL,
@@ -141,6 +194,10 @@ class BilateralDatabase:
             "exposure_impressions",
             "employer_coldstart_quotas",
             "quota_allocation_runs",
+            "quota_epochs",
+            "quota_epoch_snapshots",
+            "quota_epoch_bridges",
+            "quota_rebatch_receipts",
             "slate_issuances",
             "slate_slot_audits",
         )
